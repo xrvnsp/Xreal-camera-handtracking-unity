@@ -12,6 +12,8 @@ Both screenshots were rendered in Unity using the app’s actual preview panel, 
 
 ## Build and run
 
+**Build the APK from source.** The build creates `Builds/Android/XrealCameraHands.apk` on your machine. Git ignores `Builds/` and `*.apk`, so a GitHub clone includes the Unity project and screenshots. Run the build before using the install command below.
+
 1. Install **Unity 6000.0.60f1** with **Android Build Support**, including Android SDK, NDK, and OpenJDK. Use XREAL One Pro with XREAL Eye and a compatible Android host. [XREAL device compatibility](https://docs.xreal.com/XREALDevices/Compatibility)
 2. Download **XREAL SDK 3.1.9 Preview**. Extract the Unity package archive and put it in the repository root as `com.xreal.xr.tar.gz`, next to the `Assets` folder. The package manifest resolves that local file. [XREAL SDK and Control Glasses preview downloads](https://docs.xreal.com/release-notes/xreal-sdk-3-1-9-preview)
 3. Download the **HandLandmarker (full)** model as `hand_landmarker.task` and place it in `Android/HandTracking/assets/`. Gradle fetches the MediaPipe Tasks Vision Android library during the build. [MediaPipe Hand Landmarker models](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker#models)
@@ -23,28 +25,45 @@ Both screenshots were rendered in Unity using the app’s actual preview panel, 
 adb install -r Builds/Android/XrealCameraHands.apk
 ```
 
+Once the dependencies and samples are imported, you can also build from the repository root with the Unity executable on your PATH.
+
+```sh
+Unity -batchmode -nographics -quit -projectPath "$PWD" -buildTarget Android \
+  -executeMethod CameraHandTrackingBuild.BuildAndroid -logFile CameraHandsBuild.log
+```
+
 ## Try both overlays
 
 - Hold both hands in view. The left hand appears purple and the right hand cyan. Pinch your thumb and index finger to turn the corresponding overlay yellow and show **PINCH**.
 - Select **Use Unity Hand Overlay** to draw the skinned hands over the camera image. Select **Use Old Hand Overlay** to restore the landmark-based drawing.
 - Move one hand out of view to check that its overlay clears independently. **Hide camera view** hides the image and the selected overlay while tracking continues. **Show camera view** restores them.
 
-## Tracking pipeline
+## Developer guide
 
 ```text
-XREAL Eye RGB frames → MediaPipe Hand Landmarker (Android) → Unity C#
-                                                       ├─ Original landmark overlay
-                                                       ├─ Skinned Unity hand overlay
-                                                       └─ XR Hands subsystem (26 poses per tracked hand)
+XREAL Eye RGB frames
+  → Unity preview and frame sampling
+  → Android Java bridge and MediaPipe Hand Landmarker
+  → 21 landmarks per detected hand, with left/right labels
+      ├─ Original overlay from normalized image coordinates
+      └─ Estimated 26-joint hand poses
+          ├─ Skinned Unity hands projected onto the camera preview
+          └─ XR Hands subsystem
 ```
 
-MediaPipe returns 21 landmarks per hand. The Unity rig estimates the remaining joints and rotations and publishes a 26-joint pose set for each tracked hand. Depth is estimated relative to the camera preview. The pinch indicator measures thumb-to-index distance.
+**Why MediaPipe.** The XREAL SDK already delivers RGB frames. The app needs a trained hand-pose model to turn those frames into wrist, knuckle, and fingertip positions. MediaPipe Tasks Vision supplies that model and its Android video inference API. OpenCV is a general-purpose vision library that can prepare images or run a supplied model. This project uses the MediaPipe Android dependency directly. [MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker) · [OpenCV](https://opencv.org/about/)
 
-| Code | Location |
+**Frame processing.** Unity passes frames up to 640 pixels wide through the Android Java bridge at intervals of at least 80 ms. A single background worker runs `detectForVideo`. Unity skips submissions while that worker is busy and polls the latest result. The bridge returns one slot per hand with a presence flag and five values per landmark, consisting of image-space X/Y and model-space X/Y/Z.
+
+**Pose and gesture calculation.** The original overlay uses image-space X/Y. The Unity rig uses those coordinates and wrist-relative depth to estimate joint positions near the preview. It adds the palm and four finger metacarpals to the 21 landmarks and derives bone rotations from the joint directions. The rig drives the skinned overlay and supplies 26 poses per hand to the custom XR Hands provider. These poses are relative to the camera preview. Pinch uses the thumb-to-index fingertip distance divided by wrist-to-middle-knuckle distance, with separate thresholds for starting and ending the gesture.
+
+| Entry point | Responsibility |
 | --- | --- |
-| Camera preview, hand overlays, and XR Hands provider | [`Assets/HandTracking/`](Assets/HandTracking/) |
-| MediaPipe Android bridge and Gradle integration | [`Android/HandTracking/`](Android/HandTracking/) |
-| Camera Hands scene | [`Assets/Scenes/XrealCameraHands.unity`](Assets/Scenes/XrealCameraHands.unity) |
+| [`CameraHandTrackingPreview.cs`](Assets/HandTracking/CameraHandTrackingPreview.cs) | Camera input, frame sampling, gesture detection, and overlay selection |
+| [`HandLandmarkerBridge.java`](Android/HandTracking/java/com/xreal/samples/handtracking/HandLandmarkerBridge.java) | Android inference and landmark packet encoding |
+| [`HandLandmarkOverlay.cs`](Assets/HandTracking/HandLandmarkOverlay.cs) and [`RiggedCameraHand.cs`](Assets/HandTracking/RiggedCameraHand.cs) | Preview drawing, pose estimation, and mesh projection |
+| [`CameraHandsSubsystem.cs`](Assets/HandTracking/CameraHandsSubsystem.cs) | Custom XR Hands provider |
+| [`CameraHandTrackingBuild.cs`](Assets/Editor/CameraHandTrackingBuild.cs) | Android build entry point and Gradle hook |
 
 ## Troubleshooting
 
