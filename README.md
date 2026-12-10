@@ -75,13 +75,5 @@ XREAL Eye RGB frames
 - **Camera unavailable** · Check that XREAL Eye is attached and camera permission is enabled, then relaunch from Control Glasses.
 - **A hand prefab is missing** · Import **HandVisualizer** from XR Hands 1.5.0 and confirm both prefabs resolve in the Camera Hands scene.
 
-## Other build menus
-
-Import **Interaction Basics** or **Camera Features** from the XREAL XR Plugin in Package Manager to use the optional vendor samples. For HelloMR, enable its scene in **Build Profiles → Scene List**. Select the 6DoF mode in the running sample to check positional tracking.
-
-| Build menu | Output |
-| --- | --- |
-| **XREAL HelloMR Android APK** | `Builds/Android/XrealHelloMR6DoF.apk` |
-| **XREAL RGB Camera Capture APK** | `Builds/Android/XrealRGBCameraCapture.apk` |
 
 [XREAL sample catalog](https://docs.xreal.com/Sample%20Code) · [Unity XR Hands provider documentation](https://docs.unity3d.com/Packages/com.unity.xr.hands@1.5/manual/implement-a-provider.html)
