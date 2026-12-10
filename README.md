@@ -42,6 +42,15 @@ Unity -batchmode -nographics -quit -projectPath "$PWD" -buildTarget Android \
 - Select **Use Unity Hand Overlay** to draw the skinned hands over the camera image. Select **Use Old Hand Overlay** to restore the landmark-based drawing.
 - Move one hand out of view to check that its overlay clears independently. **Hide camera view** hides the image and the selected overlay while tracking continues. **Show camera view** restores them.
 
+## World Hands (6DoF)
+
+`Assets/Scenes/XrealWorldHands.unity` adds a separate **XREAL World Hands** app. Select **Build → XREAL World Hands 6DoF APK** to create `Builds/Android/XrealWorldHands.apk`. It installs alongside Camera Hands.
+
+- Follow your hands in room space using either the original drawing or the skinned Unity meshes. Use the panel toggle or touch the round 3D button with either index fingertip to switch styles.
+- The preview panel stays in place as you move. **Recenter panel** brings it back into view. **Hide camera view** hides the image while keeping the room-space hands and controls visible.
+
+The placement code estimates distance from MediaPipe's hand shape and the XREAL RGB camera calibration. It uses a head pose from the frame timestamp when available. Alignment and depth are estimates from a single RGB camera.
+
 ## Developer guide
 
 ```text
@@ -59,7 +68,7 @@ XREAL Eye RGB frames
 
 **Frame processing.** Unity passes frames up to 640 pixels wide through the Android Java bridge at intervals of at least 80 ms. A single background worker runs `detectForVideo`. Unity skips submissions while that worker is busy and polls the latest result. The bridge returns one slot per hand with a presence flag and five values per landmark, consisting of image-space X/Y and model-space X/Y/Z.
 
-**Pose and gesture calculation.** The original overlay uses image-space X/Y. The Unity rig uses those coordinates and wrist-relative depth to estimate joint positions near the preview. It adds the palm and four finger metacarpals to the 21 landmarks and derives bone rotations from the joint directions. The rig drives the skinned overlay and supplies 26 poses per hand to the custom XR Hands provider. These poses are relative to the camera preview. Pinch uses the thumb-to-index fingertip distance divided by wrist-to-middle-knuckle distance, with separate thresholds for starting and ending the gesture.
+**Pose and gesture calculation.** In Camera Hands, the original overlay uses image-space X/Y. The Unity rig uses those coordinates and wrist-relative depth to estimate joint positions near the preview. It adds the palm and four finger metacarpals to the 21 landmarks and derives bone rotations from the joint directions. The rig drives the skinned overlay and supplies 26 poses per hand to the custom XR Hands provider. These poses are relative to the camera preview. Pinch uses the thumb-to-index fingertip distance divided by wrist-to-middle-knuckle distance, with separate thresholds for starting and ending the gesture.
 
 | Entry point | Responsibility |
 | --- | --- |
@@ -67,6 +76,7 @@ XREAL Eye RGB frames
 | [`HandLandmarkerBridge.java`](Android/HandTracking/java/com/xreal/samples/handtracking/HandLandmarkerBridge.java) | Android inference and landmark packet encoding |
 | [`HandLandmarkOverlay.cs`](Assets/HandTracking/HandLandmarkOverlay.cs) and [`RiggedCameraHand.cs`](Assets/HandTracking/RiggedCameraHand.cs) | Preview drawing, pose estimation, and mesh projection |
 | [`CameraHandsSubsystem.cs`](Assets/HandTracking/CameraHandsSubsystem.cs) | Custom XR Hands provider |
+| [`HandPlacement.cs`](Assets/HandTracking/HandPlacement.cs) and [`RoomHandTracker.cs`](Assets/HandTracking/RoomHandTracker.cs) | Camera-space depth fit, room-space placement, and smoothing |
 | [`CameraHandTrackingBuild.cs`](Assets/Editor/CameraHandTrackingBuild.cs) | Android build entry point and Gradle hook |
 
 ## Troubleshooting

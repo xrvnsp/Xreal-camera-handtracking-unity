@@ -25,10 +25,13 @@ namespace XrealSamples.HandTracking
         private const string NoHand = "Hold both hands in view. Touch thumb and index finger to pinch.";
         [SerializeField] private GameObject leftHandPrefab;
         [SerializeField] private GameObject rightHandPrefab;
+        // Off: hands are drawn on the camera preview. On: hands and panel are placed in the room (6DoF).
+        [SerializeField] private bool handsInRoom;
 
         private sealed class TrackedHand
         {
             internal readonly Vector2[] ImagePoints = new Vector2[LandmarkCount];
+            internal readonly Vector3[] ModelPoints = new Vector3[LandmarkCount];
             internal readonly float[] ModelDepth = new float[LandmarkCount];
             internal RiggedCameraHand Rigged;
             internal bool Present;
@@ -58,6 +61,10 @@ namespace XrealSamples.HandTracking
         private bool refreshUnityOverlay;
         private Coroutine startingCapture;
         private string fault;
+        private RoomHandTracker room;
+        private TouchButton touchButton;
+        private Transform panel;
+        private bool awaitingResult;
 
         private void Start()
         {
@@ -72,9 +79,19 @@ namespace XrealSamples.HandTracking
             var origin = camera.GetComponentInParent<XROrigin>();
             trackingOrigin = origin == null ? camera.transform.root : origin.Origin.transform;
             view = camera.transform;
+            // The head pose is reported relative to the camera's parent, so room positions use it too.
+            if (handsInRoom && view.parent != null)
+                trackingOrigin = view.parent;
             left.Rigged = new RiggedCameraHand(leftHandPrefab, trackingOrigin, new Color(0.66f, 0.45f, 1f));
             right.Rigged = new RiggedCameraHand(rightHandPrefab, trackingOrigin, new Color(0.24f, 0.83f, 1f));
+            if (handsInRoom)
+            {
+                room = new RoomHandTracker(view, trackingOrigin);
+                touchButton = new TouchButton(trackingOrigin, left.Rigged.Material);
+            }
             CreatePanel(camera);
+            if (handsInRoom)
+                StartCoroutine(PinPanelOnceTrackingStarts());
 
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (Permission.HasUserAuthorizedPermission(Permission.Camera))
@@ -157,6 +174,14 @@ namespace XrealSamples.HandTracking
 
             if (detector == null || fault != null || now < nextInference || !detector.Call<bool>("canSubmit"))
                 return;
+            // In the room, each result must be matched with the head pose of its own frame.
+            if (room != null)
+            {
+                if (awaitingResult)
+                    return;
+                room.CaptureFrame(source.GetTimeStamp());
+                awaitingResult = true;
+            }
 
             nextInference = now + 0.08f;
             int width = Mathf.Min(texture.width, MaxInferenceWidth);
@@ -197,10 +222,13 @@ namespace XrealSamples.HandTracking
             if (result != null)
             {
                 lastResult = now;
+                awaitingResult = false;
                 if (result.Length == 2 * HandStride)
                 {
                     ReadHand(result, 0, left);
                     ReadHand(result, HandStride, right);
+                    room?.Place(0, left.Present, left.ImagePoints, left.ModelPoints);
+                    room?.Place(1, right.Present, right.ImagePoints, right.ModelPoints);
                     RefreshVisuals();
                 }
                 else
@@ -220,9 +248,22 @@ namespace XrealSamples.HandTracking
 
         private void LateUpdate()
         {
-            UpdateRiggedPose(left);
-            UpdateRiggedPose(right);
-            hands?.SetPreviewHands(left.Present ? left.Rigged.Poses : null, right.Present ? right.Rigged.Poses : null);
+            bool leftTracked = left.Present;
+            bool rightTracked = right.Present;
+            if (room != null)
+            {
+                leftTracked = room.Draw(0, left.Rigged, left.Present, left.Pinching, useUnityMesh);
+                rightTracked = room.Draw(1, right.Rigged, right.Present, right.Pinching, useUnityMesh);
+                if (touchButton.Check(view, room.IndexTip(0), room.IndexTip(1)))
+                    ToggleVisualization();
+            }
+            else
+            {
+                UpdateRiggedPose(left);
+                UpdateRiggedPose(right);
+            }
+
+            hands?.SetPreviewHands(leftTracked ? left.Rigged.Poses : null, rightTracked ? right.Rigged.Poses : null);
             if (useUnityMesh && refreshUnityOverlay)
             {
                 overlay.ShowUnity(view, left.Present ? left.Rigged : null, left.Pinching,
@@ -244,6 +285,7 @@ namespace XrealSamples.HandTracking
             {
                 int offset = start + 1 + i * 5;
                 hand.ImagePoints[i] = new Vector2(result[offset], result[offset + 1]);
+                hand.ModelPoints[i] = ModelPoint(result, start, i);
                 hand.ModelDepth[i] = result[offset + 4];
             }
 
@@ -282,9 +324,13 @@ namespace XrealSamples.HandTracking
 
         private void RefreshVisuals()
         {
-            status.text = $"Left: {Describe(left)}     Right: {Describe(right)}";
-            refreshUnityOverlay = useUnityMesh;
-            if (!useUnityMesh)
+            status.text = room != null && !room.Calibrated
+                ? "Camera calibration unavailable, so hands cannot be placed in 3D."
+                : $"Left: {Describe(left)}     Right: {Describe(right)}";
+            // In the room the toggle changes the 3D hands, and the preview keeps its landmark drawing.
+            bool unityOnPreview = useUnityMesh && room == null;
+            refreshUnityOverlay = unityOnPreview;
+            if (!unityOnPreview)
                 overlay.Show(left.Present ? left.ImagePoints : null, left.Pinching,
                     right.Present ? right.ImagePoints : null, right.Pinching);
         }
@@ -292,8 +338,28 @@ namespace XrealSamples.HandTracking
         private void ToggleVisualization()
         {
             useUnityMesh = !useUnityMesh;
-            toggleLabel.text = useUnityMesh ? "Use Old Hand Overlay" : "Use Unity Hand Overlay";
+            touchButton?.SetLabel(useUnityMesh);
+            if (room != null)
+                toggleLabel.text = useUnityMesh ? "Use Old Hands" : "Use New Hands";
+            else
+                toggleLabel.text = useUnityMesh ? "Use Old Hand Overlay" : "Use Unity Hand Overlay";
             RefreshVisuals();
+        }
+
+        private IEnumerator PinPanelOnceTrackingStarts()
+        {
+            // The head pose is not valid on the very first frames.
+            yield return new WaitForSecondsRealtime(1.5f);
+            PinPanel();
+        }
+
+        // Puts the panel upright in front of the viewer and leaves it there.
+        private void PinPanel()
+        {
+            Vector3 forward = Vector3.ProjectOnPlane(view.forward, Vector3.up);
+            forward = forward.sqrMagnitude < 0.01f ? Vector3.forward : forward.normalized;
+            panel.SetPositionAndRotation(view.position + forward * 1.5f, Quaternion.LookRotation(forward, Vector3.up));
+            touchButton?.PlaceNear(view);
         }
 
         // Hides the panel without deactivating it, so camera frames and hand poses keep updating.
@@ -365,7 +431,9 @@ namespace XrealSamples.HandTracking
                 return;
             left.Present = right.Present = false;
             left.Pinching = right.Pinching = false;
-            overlay?.Show(null, false, null, false);
+            // The overlay may already be destroyed when the scene is closing, which ?. would not notice.
+            if (overlay != null)
+                overlay.Show(null, false, null, false);
             hands?.SetPreviewHands(null, null);
         }
 
@@ -375,6 +443,8 @@ namespace XrealSamples.HandTracking
             handUpdater?.Stop();
             hands?.Stop();
             hands?.Destroy();
+            room?.Destroy();
+            touchButton?.Destroy();
             left.Rigged?.Destroy();
             right.Rigged?.Destroy();
             detector?.Call("close");
@@ -383,15 +453,17 @@ namespace XrealSamples.HandTracking
 
         private void CreatePanel(Camera camera)
         {
-            var panel = new GameObject("Camera hand preview", typeof(RectTransform), typeof(Canvas),
+            var panelObject = new GameObject("Camera hand preview", typeof(RectTransform), typeof(Canvas),
                 typeof(TrackedDeviceGraphicRaycaster), typeof(GraphicRaycaster));
-            var panelRect = (RectTransform)panel.transform;
-            panelRect.SetParent(camera.transform, false);
+            var panelRect = (RectTransform)panelObject.transform;
+            // Head-locked on the preview scene, fixed in the room otherwise.
+            panelRect.SetParent(handsInRoom ? trackingOrigin : camera.transform, false);
             panelRect.localPosition = new Vector3(0, 0, 1.5f);
             panelRect.localScale = Vector3.one * 0.0012f;
             panelRect.sizeDelta = new Vector2(760, 620);
+            panel = panelRect;
 
-            var canvas = panel.GetComponent<Canvas>();
+            var canvas = panelObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = camera;
 
@@ -401,11 +473,20 @@ namespace XrealSamples.HandTracking
             cameraView = content.GetComponent<CanvasGroup>();
             var rect = (RectTransform)content.transform;
 
-            MakeLabel(rect, "XREAL Eye hand tracking", 34, 267);
+            MakeLabel(rect, handsInRoom ? "XREAL World Hands · 6DoF" : "XREAL Eye hand tracking", 34, 267);
             status = MakeLabel(rect, "Starting…", 24, -209);
-            toggleLabel = MakeButton(rect, "Use Unity Hand Overlay", -175, ToggleVisualization);
-            // Outside the camera view, so it stays visible and can bring the view back.
-            viewToggleLabel = MakeButton(panelRect, "Hide camera view", 175, ToggleCameraView);
+            // Buttons parented to the panel, outside the camera view, stay visible when the view is hidden.
+            if (handsInRoom)
+            {
+                toggleLabel = MakeButton(panelRect, "Use New Hands", -248, ToggleVisualization, 236);
+                MakeButton(panelRect, "Recenter panel", 0, PinPanel, 236);
+                viewToggleLabel = MakeButton(panelRect, "Hide camera view", 248, ToggleCameraView, 236);
+            }
+            else
+            {
+                toggleLabel = MakeButton(rect, "Use Unity Hand Overlay", -175, ToggleVisualization);
+                viewToggleLabel = MakeButton(panelRect, "Hide camera view", 175, ToggleCameraView);
+            }
 
             var viewport = new GameObject("Video area", typeof(RectTransform));
             Size(viewport.transform, rect, new Vector2(700, 388), 27);
@@ -429,17 +510,18 @@ namespace XrealSamples.HandTracking
             overlay.raycastTarget = false;
         }
 
-        private static TextMeshProUGUI MakeButton(Transform parent, string message, float x, UnityAction onClick)
+        private static TextMeshProUGUI MakeButton(
+            Transform parent, string message, float x, UnityAction onClick, float width = 330)
         {
             var buttonObject = new GameObject(message, typeof(RectTransform), typeof(Image), typeof(Button));
-            Size(buttonObject.transform, parent, new Vector2(330, 54), -267, x);
+            Size(buttonObject.transform, parent, new Vector2(width, 54), -267, x);
             var background = buttonObject.GetComponent<Image>();
             background.color = new Color(0.10f, 0.31f, 0.40f);
             var button = buttonObject.GetComponent<Button>();
             button.targetGraphic = background;
             button.onClick.AddListener(onClick);
             var label = MakeLabel(buttonObject.transform, message, 26, 0);
-            label.rectTransform.sizeDelta = new Vector2(320, 54);
+            label.rectTransform.sizeDelta = new Vector2(width - 10, 54);
             return label;
         }
 

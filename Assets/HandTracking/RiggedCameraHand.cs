@@ -45,12 +45,14 @@ namespace XrealSamples.HandTracking
         private readonly List<Vector3> normals = new List<Vector3>();
         private readonly Quaternion[] bindCorrection = new Quaternion[JointCount];
         private readonly float[] metacarpalFraction = new float[Metacarpals.Length];
+        private readonly MaterialPropertyBlock roomTint = new MaterialPropertyBlock();
         private int[] triangles;
         private int[] triangleOrder;
         private float[] triangleDepth;
 
         internal readonly Vector3[] Positions = new Vector3[JointCount];
         internal readonly Pose[] Poses = new Pose[JointCount];
+        internal Material Material => renderer.sharedMaterial;
 
         internal RiggedCameraHand(GameObject prefab, Transform origin, Color color)
         {
@@ -66,6 +68,9 @@ namespace XrealSamples.HandTracking
             model.GetComponent<XRHandMeshController>().enabled = false;
             driver.enabled = false;
             model.GetComponent<XRHandTrackingEvents>().enabled = false;
+            // The mesh controller hides the mesh as soon as it starts, because no XR hand is tracked yet.
+            // forceRenderingOff decides visibility from here on.
+            renderer.enabled = true;
             var restPositions = new Vector3[JointCount];
             var restRotations = new Quaternion[JointCount];
             foreach (var joint in driver.jointTransformReferences)
@@ -109,14 +114,22 @@ namespace XrealSamples.HandTracking
             }
         }
 
+        // Draws the skinned model itself at its joint poses, instead of onto the preview panel.
+        internal void ShowInRoom(bool visible, bool isPinching)
+        {
+            renderer.forceRenderingOff = !visible;
+            if (!visible)
+                return;
+
+            ApplyPoses();
+            renderer.updateWhenOffscreen = true;
+            roomTint.SetColor("_Color", isPinching ? new Color(1f, 0.78f, 0.2f) : color);
+            renderer.SetPropertyBlock(roomTint);
+        }
+
         internal void AddToOverlay(VertexHelper overlay, Transform preview, Transform view, bool isPinching)
         {
-            for (int i = 0; i < bones.Length; i++)
-            {
-                Pose pose = Poses[i];
-                bones[i].SetPositionAndRotation(origin.TransformPoint(pose.position), origin.rotation * pose.rotation);
-            }
-
+            ApplyPoses();
             renderer.BakeMesh(bakedMesh);
             bakedMesh.GetVertices(vertices);
             bakedMesh.GetNormals(normals);
@@ -154,6 +167,15 @@ namespace XrealSamples.HandTracking
             System.Array.Sort(triangleDepth, triangleOrder);
             foreach (int index in triangleOrder)
                 overlay.AddTriangle(start + triangles[index], start + triangles[index + 1], start + triangles[index + 2]);
+        }
+
+        private void ApplyPoses()
+        {
+            for (int i = 0; i < bones.Length; i++)
+            {
+                Pose pose = Poses[i];
+                bones[i].SetPositionAndRotation(origin.TransformPoint(pose.position), origin.rotation * pose.rotation);
+            }
         }
 
         internal void Destroy()
