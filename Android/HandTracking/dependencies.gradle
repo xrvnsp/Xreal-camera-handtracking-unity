@@ -1,0 +1,15 @@
+def handTrackingSource = project.ext.xrealHandTrackingSource
+
+android {
+    androidResources.noCompress += ['task']
+    sourceSets {
+        main {
+            java.srcDir new File(handTrackingSource, 'java')
+            assets.srcDir new File(handTrackingSource, 'assets')
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.mediapipe:tasks-vision:0.10.35'
+}
