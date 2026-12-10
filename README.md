@@ -2,6 +2,8 @@
 
 A Unity Android sample that overlays both hands on the RGB preview from XREAL One Pro with the XREAL Eye accessory. Switch between the original landmark overlay and rigged Unity hands on the same preview. Tracking runs on the Android host with MediaPipe.
 
+Original author · [xrvn](https://github.com/xrvnsp)
+
 ## App screenshots
 
 | Original hand overlay | Unity hand overlay |
