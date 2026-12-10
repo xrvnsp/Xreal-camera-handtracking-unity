@@ -1,6 +1,8 @@
 # XREAL Camera Hands
 
-A Unity Android sample that overlays both hands on the RGB preview from XREAL One Pro with the XREAL Eye accessory. Switch between the original landmark overlay and rigged Unity hands on the same preview. Tracking runs on the Android host with MediaPipe.
+XREAL One Pro can capture RGB video through XREAL Eye. The XREAL SDK lists hand tracking as unsupported on the One series, even with the RGB camera. I wanted to use my hands in Unity, so I built this sample to add hand tracking with Google’s MediaPipe Hand Landmarker running on the Android host. [XREAL SDK compatibility](https://docs.xreal.com/XREALDevices/Compatibility)
+
+Track both hands, switch between the original landmark overlay and skinned Unity hand meshes on the same camera preview, and use the custom XR Hands provider to read 26 estimated joint poses per hand.
 
 Original author · [xrvn](https://github.com/xrvnsp)
 
