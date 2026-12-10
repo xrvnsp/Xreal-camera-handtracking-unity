@@ -7,9 +7,9 @@ namespace XrealSamples.HandTracking
     internal sealed class HandLandmarkOverlay : MaskableGraphic
     {
         private static readonly int[] Fingers = { 1, 5, 9, 13, 17 };
-        private static readonly Color32 LeftTint = new Color32(180, 136, 255, 160);
-        private static readonly Color32 RightTint = new Color32(90, 225, 255, 160);
-        private static readonly Color32 PinchTint = new Color32(255, 211, 91, 200);
+        internal static readonly Color32 LeftTint = new Color32(180, 136, 255, 160);
+        internal static readonly Color32 RightTint = new Color32(90, 225, 255, 160);
+        internal static readonly Color32 PinchTint = new Color32(255, 211, 91, 200);
         private readonly Vector2[] points = new Vector2[21];
         private Vector2[] left;
         private Vector2[] right;
